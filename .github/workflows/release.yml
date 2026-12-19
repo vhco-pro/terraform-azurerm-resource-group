@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Calculate the version and notes without publishing
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: verify
+    permissions:
+      contents: write
+    uses: vhco-pro/gh-release-workflow/.github/workflows/gh-release.yml@03a4425c7eacc70a6ab51a36b25097f02cbe8b5f # v0.1.5
+    with:
+      runs-on: ubuntu-24.04
+      dry-run: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry-run) }}

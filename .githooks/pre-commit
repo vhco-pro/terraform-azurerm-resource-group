@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.tf' '*.tfvars' '*.tftest.hcl')
+for file in "${files[@]}"; do
+  git show ":$file" | terraform fmt -check -no-color - || {
+    printf 'Run terraform fmt on %s and stage the result.\n' "$file" >&2
+    exit 1
+  }
+done

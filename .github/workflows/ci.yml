@@ -1,0 +1,102 @@
+name: Terraform checks
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  repository:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.12'
+      - run: scripts/verify.sh --repository-only
+      - name: Test module behavior with mocked providers
+        env:
+          TF_IN_AUTOMATION: '1'
+        run: |
+          terraform init -backend=false -input=false -no-color
+          terraform test -no-color
+
+  terraform:
+    name: Terraform (${{ matrix.directory }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - directory: .
+            kind: module
+          - directory: example.d
+            kind: deployable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the Terraform pin
+        id: engine
+        run: awk '$1 == "terraform" { print "version=" $2; found = 1 } END { if (!found) exit 1 }' .tool-versions >> "$GITHUB_OUTPUT"
+      - uses: vhco-pro/terraform-ci-action@701ccb96c15fc886857985fe085204f49e71e194 # v0.1.0
+        with:
+          working-directory: ${{ matrix.directory }}
+          root-kind: ${{ matrix.kind }}
+          engine: terraform
+          engine-version: ${{ steps.engine.outputs.version }}
+
+  opentofu:
+    name: OpenTofu module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the OpenTofu pin
+        id: engine
+        run: awk '$1 == "opentofu" { print "version=" $2; found = 1 } END { if (!found) exit 1 }' .tool-versions >> "$GITHUB_OUTPUT"
+      - uses: vhco-pro/terraform-ci-action@701ccb96c15fc886857985fe085204f49e71e194 # v0.1.0
+        with:
+          working-directory: .
+          root-kind: module
+          engine: tofu
+          engine-version: ${{ steps.engine.outputs.version }}
+      - name: Test module behavior with mocked providers
+        env:
+          TF_IN_AUTOMATION: '1'
+        run: |
+          tofu init -backend=false -input=false -no-color
+          tofu test -no-color
+
+  azure-emulator:
+    name: Azure API emulator (Terraform)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: '2026.12.12'
+      - run: scripts/verify-emulator.sh
